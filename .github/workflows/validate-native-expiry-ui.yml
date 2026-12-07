@@ -10,7 +10,7 @@ on:
       - ".github/workflows/validate-native-expiry-ui.yml"
 
 jobs:
-  iphone-simulator:
+  home-os-iphone-simulator:
     runs-on: macos-26
     steps:
       - name: Checkout native rewrite branch
@@ -27,8 +27,6 @@ jobs:
         run: xcodegen generate
 
       - name: Run iPhone Simulator UI checks
-        id: home-ui
-        continue-on-error: true
         working-directory: ios-native
         env:
           RESULT_BUNDLE: ${{ runner.temp }}/native-expiry-ui.xcresult
@@ -46,10 +44,23 @@ jobs:
             -resultBundlePath "$RESULT_BUNDLE" \
             CODE_SIGNING_ALLOWED=NO
 
+  pet-manager-iphone-simulator:
+    runs-on: macos-26
+    steps:
+      - name: Checkout native rewrite branch
+        uses: actions/checkout@v4
+
+      - name: Confirm Apple toolchain
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the native Xcode project
+        working-directory: ios-native
+        run: xcodegen generate
+
       - name: Run standalone Pet Manager Simulator UI checks
-        id: pet-manager-ui
-        if: always()
-        continue-on-error: true
         working-directory: ios-native
         env:
           RESULT_BUNDLE: ${{ runner.temp }}/pet-manager-ui.xcresult
@@ -66,14 +77,3 @@ jobs:
             -derivedDataPath "${{ runner.temp }}/pet-manager-ui-derived" \
             -resultBundlePath "$RESULT_BUNDLE" \
             CODE_SIGNING_ALLOWED=NO
-
-      - name: Require both UI suites to pass
-        if: always()
-        env:
-          HOME_UI_RESULT: ${{ steps.home-ui.outcome }}
-          PET_MANAGER_UI_RESULT: ${{ steps.pet-manager-ui.outcome }}
-        run: |
-          if [[ "$HOME_UI_RESULT" != "success" || "$PET_MANAGER_UI_RESULT" != "success" ]]; then
-            echo "Home OS UI: $HOME_UI_RESULT; Pet Manager UI: $PET_MANAGER_UI_RESULT" >&2
-            exit 1
-          fi

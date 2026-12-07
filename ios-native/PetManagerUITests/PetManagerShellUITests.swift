@@ -40,6 +40,6 @@ final class PetManagerShellUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Web 功能基线"].exists)
         XCTAssertFalse(app.staticTexts["UI 组件库"].exists)
         XCTAssertFalse(app.staticTexts["存放位置管理"].exists)
-        XCTAssertTrue(app.staticTexts["宠物管家"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["pet-manager-app-version"].exists)
     }
 }

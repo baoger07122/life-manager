@@ -125,6 +125,8 @@ struct PetManagerSettingsView: View {
 
                     Section("版本") {
                         LabeledContent("宠物管家", value: appVersion)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("pet-manager-app-version")
                     }
                 }
                 .listStyle(.insetGrouped)

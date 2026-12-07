@@ -17,7 +17,9 @@ enum PetBackupTransferAcceptanceChecks {
         )
         let sourceGroups = PetInventoryBatchLedger.groups(from: sourceBalances)
         let sourceCost = try PetInventoryCosting.replay(source.petInventoryTransactions.map(costEvent))
-        let sourceAverage = PetInventoryCosting.weightedAverageInboundUnitPrice(sourceCost.events)
+        guard let sourceAverage = PetInventoryCosting.weightedAverageInboundUnitPrice(sourceCost.events) else {
+            fatalError("Pet backup migration check failed: source weighted average must be available")
+        }
 
         let sourceBytes = try JSONEncoder().encode(source)
         let plan = try PetBackupTransfer.prepareImport(sourceBytes)
@@ -142,7 +144,7 @@ enum PetBackupTransferAcceptanceChecks {
         backup.plans = [MealPlan(id: "meal-plan", date: "2026-12-07", meal: "早", recipeId: "recipe-record", note: nil)]
         backup.prepChecks = [PrepCheck(id: "prep", planId: "meal-plan", items: [])]
 
-        var item = PetItem(
+        let item = PetItem(
             id: "pet-item", type: "主食罐", name: "火鸡主食罐", brand: "Shared", model: "幼猫配方",
             spec: "185g", specValue: 185, specUnit: "g", quantity: 6, unit: "罐", days: 7,
             weeklyUsage: 7, lastReplenishedAt: "2026-12-01",

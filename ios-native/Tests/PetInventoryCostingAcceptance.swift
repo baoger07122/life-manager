@@ -3,6 +3,7 @@ import Foundation
 @main
 struct PetInventoryCostingAcceptance {
     static func main() throws {
+        try PetBackupTransferAcceptanceChecks.run()
         try weightedAverageUsesInboundQuantity()
         try expiryBatchLedgerKeepsLegacyBalanceUndated()
         try expiryBatchLedgerAllocatesWithinSameDateFIFO()
@@ -40,7 +41,7 @@ struct PetInventoryCostingAcceptance {
         try petItemDetailPresentationContracts()
         try petHomepagePriceAndInventoryValuationContracts()
         try inventoryValuation()
-        print("Pet inventory moving-average acceptance checks passed.")
+        print("Pet inventory and pet backup migration acceptance checks passed.")
     }
 
     private static func weightedAverageUsesInboundQuantity() throws {

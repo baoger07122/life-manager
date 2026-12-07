@@ -5,20 +5,33 @@ struct CategoryManagementView: View {
     @State private var module: ManagedCategoryModule
     @State private var expanded = Set<String>()
     @State private var editor: CategoryEditorTarget?
+    private let allowedModules: [ManagedCategoryModule]
 
-    init(initialModule: ManagedCategoryModule = .pet) {
-        _module = State(initialValue: initialModule)
+    init(
+        initialModule: ManagedCategoryModule = .pet,
+        allowedModules: [ManagedCategoryModule]? = nil
+    ) {
+        #if PET_MANAGER
+        let modules = allowedModules ?? [.pet]
+        #else
+        let modules = allowedModules ?? ManagedCategoryModule.allCases
+        #endif
+        let allowed = modules.isEmpty ? [.pet] : modules
+        self.allowedModules = allowed
+        _module = State(initialValue: allowed.contains(initialModule) ? initialModule : allowed[0])
     }
 
     private var roots: [ManagedCategory] { store.categories(for: module) }
 
     var body: some View {
         List {
-            Section {
-                Picker("模块", selection: $module) {
-                    ForEach(ManagedCategoryModule.allCases) { Text($0.title).tag($0) }
+            if allowedModules.count > 1 {
+                Section {
+                    Picker("模块", selection: $module) {
+                        ForEach(allowedModules) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
             }
 
             Section {
@@ -31,7 +44,9 @@ struct CategoryManagementView: View {
                     }
                 }
             } footer: {
-                Text("分类管理入口全局统一，但宠物、食品和菜谱的数据彼此独立。系统一级分类可改名和排序，不能删除。")
+                Text(allowedModules.count == 1
+                    ? "仅管理宠物物品使用的分类。系统一级分类可改名和排序，不能删除。"
+                    : "分类按模块分别保存。系统一级分类可改名和排序，不能删除。")
             }
         }
         .scrollContentBackground(.hidden)

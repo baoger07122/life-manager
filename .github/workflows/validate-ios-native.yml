@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/ios-native-rewrite
+      - codex/standalone-pet-app
     paths:
       - "ios-native/**"
       - ".github/workflows/validate-ios-native.yml"
@@ -34,9 +35,11 @@ jobs:
             HomeOSNative/Models/PetItemDetailPresentation.swift \
             HomeOSNative/Models/PetInventoryValuation.swift \
             HomeOSNative/Models/PetPendingRepurchaseFilter.swift \
+            HomeOSNative/Models/PetBackupTransfer.swift \
             HomeOSNative/Data/PetInventoryCosting.swift \
             HomeOSNative/Data/PetInventoryHistoryMutation.swift \
             Tests/PetInventoryCostingAcceptance.swift \
+            Tests/PetBackupTransferAcceptance.swift \
             -o /tmp/pet-inventory-costing-acceptance
           /tmp/pet-inventory-costing-acceptance
 
@@ -50,6 +53,20 @@ jobs:
           xcodebuild \
             -project HomeOSNative.xcodeproj \
             -scheme HomeOSNative \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Compile standalone Pet Manager Release app without signing
+        working-directory: ios-native
+        run: |
+          xcodebuild \
+            -project HomeOSNative.xcodeproj \
+            -scheme PetManagerNative \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \

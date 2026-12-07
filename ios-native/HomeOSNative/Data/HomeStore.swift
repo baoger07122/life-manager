@@ -2,6 +2,11 @@ import Foundation
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum HomeStoreStorageScope: Equatable {
+    case homeOS
+    case petManager
+}
+
 @MainActor
 final class HomeStore: ObservableObject {
     @Published private(set) var data: HomeBackup = .empty
@@ -14,20 +19,54 @@ final class HomeStore: ObservableObject {
     }()
     private let decoder = JSONDecoder()
     private let fileURL: URL
+    private let storageScope: HomeStoreStorageScope
 
-    init() {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("HomeOSNative", isDirectory: true)
-        try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        fileURL = base.appendingPathComponent("home-os-v1.json")
+    init(storageScope: HomeStoreStorageScope = .homeOS, storageFileURL: URL? = nil) {
+        self.storageScope = storageScope
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let scopeDirectory: URL
+        let defaultFilename: String
+        switch storageScope {
+        case .homeOS:
+            scopeDirectory = support.appendingPathComponent("HomeOSNative", isDirectory: true)
+            defaultFilename = "home-os-v1.json"
+        case .petManager:
+            scopeDirectory = support.appendingPathComponent("PetManagerNative", isDirectory: true)
+            defaultFilename = "pet-manager-v1.json"
+        }
+        fileURL = storageFileURL ?? scopeDirectory.appendingPathComponent(defaultFilename)
+        try? FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        data = storageScope == .petManager ? PetBackupTransfer.emptyBackup : .empty
         load()
     }
 
     func load() {
         guard let stored = try? Data(contentsOf: fileURL) else {
-            data = .empty
+            data = storageScope == .petManager ? PetBackupTransfer.emptyBackup : .empty
             return
         }
+
+        if storageScope == .petManager {
+            do {
+                let plan = try PetBackupTransfer.prepareImport(
+                    stored,
+                    resourceDirectory: fileURL.deletingLastPathComponent()
+                )
+                let migrated = PetBackupTransfer.project(
+                    normalizedCategories(in: migratedActivities(migratedPetInventory(plan.backup)))
+                )
+                data = migrated
+                if migrated != plan.backup { _ = commit(migrated) }
+            } catch {
+                lastError = "宠物管家数据读取失败：\(error.localizedDescription)"
+                data = PetBackupTransfer.emptyBackup
+            }
+            return
+        }
+
         do {
             let decoded = try decoder.decode(HomeBackup.self, from: stored)
             let migrated = normalizedCategories(in: migratedActivities(migratedPetInventory(decoded)))
@@ -39,20 +78,40 @@ final class HomeStore: ObservableObject {
         }
     }
 
-    func replace(with backup: HomeBackup) {
-        commit(normalizedCategories(in: migratedActivities(migratedPetInventory(backup))))
+    @discardableResult
+    func replace(with backup: HomeBackup) -> Bool {
+        let scoped = storageScope == .petManager ? PetBackupTransfer.project(backup) : backup
+        return commit(normalizedCategories(in: migratedActivities(migratedPetInventory(scoped))))
+    }
+
+    @discardableResult
+    func replacePetData(with plan: PetBackupImportPlan) -> Bool {
+        guard storageScope == .petManager else {
+            lastError = "宠物备份只能导入宠物管家。"
+            return false
+        }
+        return replace(with: plan.backup)
     }
 
     func clearAll() {
-        if commit(.empty) { NativeHaptics.success() }
+        let empty = storageScope == .petManager ? PetBackupTransfer.emptyBackup : .empty
+        if commit(empty) { NativeHaptics.success() }
     }
 
     func importBackup(from url: URL) {
         let access = url.startAccessingSecurityScopedResource()
         defer { if access { url.stopAccessingSecurityScopedResource() } }
         do {
-            let imported = try decoder.decode(HomeBackup.self, from: Data(contentsOf: url))
-            replace(with: normalizedCategories(in: migratedPetInventory(imported)))
+            if storageScope == .petManager {
+                let plan = try PetBackupTransfer.prepareImport(
+                    Data(contentsOf: url),
+                    resourceDirectory: url.deletingLastPathComponent()
+                )
+                replacePetData(with: plan)
+            } else {
+                let imported = try decoder.decode(HomeBackup.self, from: Data(contentsOf: url))
+                replace(with: normalizedCategories(in: migratedPetInventory(imported)))
+            }
             NativeHaptics.success()
         } catch {
             lastError = "备份导入失败：\(error.localizedDescription)"
@@ -61,7 +120,10 @@ final class HomeStore: ObservableObject {
     }
 
     func encodedBackup() -> Data {
-        (try? encoder.encode(data)) ?? Data("{}".utf8)
+        if storageScope == .petManager {
+            return (try? PetBackupTransfer.encode(data)) ?? Data("{}".utf8)
+        }
+        return (try? encoder.encode(data)) ?? Data("{}".utf8)
     }
 
     var dueFoods: [FoodItem] {
@@ -257,6 +319,22 @@ final class HomeStore: ObservableObject {
         var next = data
         var values = next.settings.petPackageTypes ?? ["袋", "罐"]
         values.append(cleanName)
+        next.settings.petPackageTypes = values
+        guard commit(next) else { return false }
+        NativeHaptics.success()
+        return true
+    }
+
+    func removePetPackageType(_ name: String) -> Bool {
+        let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !data.petItems.contains(where: {
+            ($0.packageType ?? "").caseInsensitiveCompare(cleanName) == .orderedSame
+        }) else {
+            return fail("仍有宠物物品使用此包装形式")
+        }
+        var next = data
+        var values = next.settings.petPackageTypes ?? ["袋", "罐"]
+        values.removeAll { $0.caseInsensitiveCompare(cleanName) == .orderedSame }
         next.settings.petPackageTypes = values
         guard commit(next) else { return false }
         NativeHaptics.success()
@@ -1885,8 +1963,15 @@ final class HomeStore: ObservableObject {
     @discardableResult
     private func commit(_ next: HomeBackup) -> Bool {
         do {
-            try encoder.encode(next).write(to: fileURL, options: .atomic)
-            data = next
+            let scoped = storageScope == .petManager ? PetBackupTransfer.project(next) : next
+            let encoded: Data
+            if storageScope == .petManager {
+                encoded = try PetBackupTransfer.encode(scoped)
+            } else {
+                encoded = try encoder.encode(scoped)
+            }
+            try encoded.write(to: fileURL, options: .atomic)
+            data = scoped
             return true
         } catch {
             lastError = "本机数据保存失败：\(error.localizedDescription)"

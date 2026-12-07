@@ -5,9 +5,21 @@ struct BrandManagementView: View {
     @State private var query = ""
     @State private var sheet: BrandManagementSheet?
     @State private var pendingArchive: ManagedBrand?
+    private let allowedModules: [ManagedCategoryModule]
+
+    #if PET_MANAGER
+    private static let defaultAllowedModules: [ManagedCategoryModule] = [.pet]
+    #else
+    private static let defaultAllowedModules: [ManagedCategoryModule] = [.pet, .food]
+    #endif
+
+    init(allowedModules: [ManagedCategoryModule]? = nil) {
+        let modules = allowedModules ?? Self.defaultAllowedModules
+        self.allowedModules = modules.isEmpty ? [.pet] : modules
+    }
 
     private var brands: [ManagedBrand] {
-        let values = store.brands(for: .pet) + store.brands(for: .food)
+        let values = allowedModules.flatMap { store.brands(for: $0) }
         let unique = Dictionary(values.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }).values
         return unique
             .filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
@@ -56,11 +68,11 @@ struct BrandManagementView: View {
         .sheet(item: $sheet) { destination in
             switch destination {
             case .add:
-                BrandEditorSheet(brand: nil)
+                BrandEditorSheet(brand: nil, allowedModules: allowedModules)
             case .edit(let brand):
-                BrandEditorSheet(brand: brand)
+                BrandEditorSheet(brand: brand, allowedModules: allowedModules)
             case .merge(let brand):
-                BrandMergeSheet(source: brand)
+                BrandMergeSheet(source: brand, allowedModules: allowedModules)
             }
         }
         .confirmationDialog("停用“\(pendingArchive?.name ?? "")”？", isPresented: Binding(
@@ -104,6 +116,7 @@ private struct BrandEditorSheet: View {
     @EnvironmentObject private var store: HomeStore
     @Environment(\.dismiss) private var dismiss
     let brand: ManagedBrand?
+    let allowedModules: [ManagedCategoryModule]
     @State private var name = ""
     @State private var modules: Set<ManagedCategoryModule> = [.pet]
 
@@ -114,8 +127,9 @@ private struct BrandEditorSheet: View {
                     TextField("品牌名称", text: $name).font(HomeTypography.body)
                 }
                 Section("适用范围") {
-                    moduleToggle(.pet)
-                    moduleToggle(.food)
+                    ForEach(allowedModules) { module in
+                        moduleToggle(module)
+                    }
                 }
             }
             .navigationTitle(brand == nil ? "新增品牌" : "编辑品牌")
@@ -139,7 +153,8 @@ private struct BrandEditorSheet: View {
             }
             .task {
                 name = brand?.name ?? ""
-                modules = Set(brand?.modules ?? [.pet])
+                modules = Set((brand?.modules ?? [allowedModules[0]]).filter(allowedModules.contains))
+                if modules.isEmpty { modules.insert(allowedModules[0]) }
             }
         }
         .presentationDetents([.medium])
@@ -159,10 +174,11 @@ private struct BrandMergeSheet: View {
     @EnvironmentObject private var store: HomeStore
     @Environment(\.dismiss) private var dismiss
     let source: ManagedBrand
+    let allowedModules: [ManagedCategoryModule]
     @State private var destinationID = ""
 
     private var destinations: [ManagedBrand] {
-        let values = store.brands(for: .pet) + store.brands(for: .food)
+        let values = allowedModules.flatMap { store.brands(for: $0) }
         return Array(Dictionary(values.filter { $0.id != source.id }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }).values)
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }

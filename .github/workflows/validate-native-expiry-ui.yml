@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/ios-native-rewrite
+      - codex/standalone-pet-app
     paths:
       - "ios-native/**"
       - ".github/workflows/validate-native-expiry-ui.yml"
@@ -40,5 +41,23 @@ jobs:
             -scheme HomeOSNative \
             -destination "platform=iOS Simulator,id=$DEVICE_ID" \
             -derivedDataPath "${{ runner.temp }}/native-expiry-ui-derived" \
+            -resultBundlePath "$RESULT_BUNDLE" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Run standalone Pet Manager Simulator UI checks
+        working-directory: ios-native
+        env:
+          RESULT_BUNDLE: ${{ runner.temp }}/pet-manager-ui.xcresult
+        run: |
+          DEVICE_ID="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for group in data["devices"].values() for d in group if d.get("isAvailable") and d.get("name", "").startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"
+          if [ -z "$DEVICE_ID" ]; then
+            echo "No available iPhone Simulator device was found." >&2
+            exit 1
+          fi
+          xcodebuild test \
+            -project HomeOSNative.xcodeproj \
+            -scheme PetManagerNative \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
+            -derivedDataPath "${{ runner.temp }}/pet-manager-ui-derived" \
             -resultBundlePath "$RESULT_BUNDLE" \
             CODE_SIGNING_ALLOWED=NO
